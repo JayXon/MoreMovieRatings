@@ -141,6 +141,16 @@ function isEmpty(s) {
     return !s || s === 'N/A';
 }
 
+function formatNumber(n) {
+    if (n === null || n === undefined)
+        return '';
+    const s = n.toString().trim();
+    if (!s)
+        return '';
+    const num = Number(s.replace(/,/g, ''));
+    return Number.isNaN(num) ? s : new Intl.NumberFormat('en-US').format(num);
+}
+
 function insertDoubanRatingDiv(parent, title, rating, link, num_raters, histogram) {
     let star = (5 * Math.round(rating)).toString();
     if (star.length == 1)
@@ -168,7 +178,7 @@ function insertDoubanRatingDiv(parent, title, rating, link, num_raters, histogra
             <strong class="ll rating_num">${rating}</strong>
             <div class="rating_right">
                 <div class="ll bigstar${star}"></div>
-                <div style="clear: both" class="rating_sum"><a href=${link} target=_blank>${num_raters.toString().replace(/,/g, '')}人评价</a></div>
+                <div style="clear: both" class="rating_sum"><a href=${link} target=_blank>${formatNumber(num_raters)}人评价</a></div>
             </div>
         </div>` + histogram_html);
 }
@@ -203,17 +213,18 @@ function insertLetterboxdRating(ratings, title, title_href, rating, link, num_ra
     average_element.textContent = average_rating.toFixed(1);
     average_element.href = link;
     average_element.target = '_blank';
-    average_element.title = `Weighted average of ${average_rating.toFixed(2)} based on ${new Intl.NumberFormat("en-US").format(num_raters)} ratings`;
+    average_element.title = `Weighted average of ${average_rating.toFixed(2)} based on ${formatNumber(num_raters)} ratings`;
     if (histogram) {
         const histogram_elements = new_rating.querySelectorAll('li i');
         const max = Math.max(...Object.values(histogram));
         for (let i = 10; i > 0; i--) {
             const current = histogram[i];
+            const formatted_current = formatNumber(current);
             const percent = current * 100 / num_raters;
             if (!histogram_elements[i - 1].previousSibling) {
-                histogram_elements[i - 1].before(histogram_elements[i - 1].parentNode.dataset.originalTitle.replace(/No/, current) + `(${~~percent}%)`)
+                histogram_elements[i - 1].before(histogram_elements[i - 1].parentNode.dataset.originalTitle.replace(/No/, formatted_current) + `(${~~percent}%)`)
             } else {
-                histogram_elements[i - 1].previousSibling.textContent = histogram_elements[i - 1].previousSibling.textContent.replace(/^[\d,]+/, current).replace(/\d+%/, ~~percent + '%');
+                histogram_elements[i - 1].previousSibling.textContent = histogram_elements[i - 1].previousSibling.textContent.replace(/^[\d,]+/, formatted_current).replace(/\d+%/, ~~percent + '%');
             }
             histogram_elements[i - 1].style = `height: ${Math.max(44 / max * current, 1)}px`;
         }
@@ -263,6 +274,10 @@ function linkifyIMDbNode(text_node, url_base) {
             // Move it down to leave space for fixed rating.
             if (document.querySelector('#movie-rating-iframe'))
                 sectl.style.marginTop = '96px';
+        } else {
+            sectl.querySelectorAll('span[property="v:votes"]').forEach(votes => {
+                votes.textContent = formatNumber(votes.textContent);
+            });
         }
 
         // Douban stops linking to IMDb, so find the text node instead and retore the link.
