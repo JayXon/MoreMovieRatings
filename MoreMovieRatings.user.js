@@ -18,40 +18,58 @@
 
 'use strict';
 
-function getURL_GM(url, headers, data) {
-    return new Promise(resolve => GM.xmlHttpRequest({
-        method: data ? 'POST' : 'GET',
-        url: url,
-        headers: headers,
-        data: data,
-        onload: function (response) {
-            if (response.status >= 200 && response.status < 400) {
-                resolve(response.responseText);
-            } else {
-                console.error(`Error getting ${url}:`, response.status, response.statusText, response.responseText);
+function getURL_GM(url, headers, data, timeout) {
+    return new Promise(resolve => {
+        const opts = {
+            method: data ? 'POST' : 'GET',
+            url: url,
+            headers: headers,
+            data: data,
+            onload: function (response) {
+                if (response.status >= 200 && response.status < 400) {
+                    resolve(response.responseText);
+                } else {
+                    console.error(`Error getting ${url}:`, response.status, response.statusText, response.responseText);
+                    resolve();
+                }
+            },
+            onerror: function (response) {
+                console.error(`Error during GM.xmlHttpRequest to ${url}:`, response.statusText);
+                resolve();
+            },
+            ontimeout: function () {
+                console.error(`Timeout getting ${url}`);
                 resolve();
             }
-        },
-        onerror: function (response) {
-            console.error(`Error during GM.xmlHttpRequest to ${url}:`, response.statusText);
-            resolve();
+        };
+        if (timeout) {
+            opts.timeout = timeout;
         }
-    }));
+        GM.xmlHttpRequest(opts);
+    });
 }
 
 async function getJSON_GM(url, headers, post_data) {
     const data = await getURL_GM(url, headers, post_data);
     if (data) {
-        return JSON.parse(data);
+        try {
+            return JSON.parse(data);
+        } catch (e) {
+            console.error(`Error parsing JSON from ${url}:`, e);
+        }
     }
 }
 
 async function getJSONP_GM(url, headers, post_data) {
     const data = await getURL_GM(url, headers, post_data);
     if (data) {
-        const end = data.lastIndexOf(')');
-        const [, json] = data.substring(0, end).split('(', 2);
-        return JSON.parse(json);
+        try {
+            const end = data.lastIndexOf(')');
+            const [, json] = data.substring(0, end).split('(', 2);
+            return JSON.parse(json);
+        } catch (e) {
+            console.error(`Error parsing JSONP from ${url}:`, e);
+        }
     }
 }
 
