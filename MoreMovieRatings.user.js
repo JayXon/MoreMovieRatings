@@ -14,6 +14,7 @@
 // @connect      m.douban.com
 // @connect      movie.douban.com
 // @connect      p.media-imdb.com
+// @connect      www.imdb.com
 // @connect      www.omdbapi.com
 // ==/UserScript==
 
@@ -86,6 +87,39 @@ async function getJSON(url) {
     }
 }
 
+async function getIMDbHistogram(id) {
+    const html = await getURL_GM(`https://www.imdb.com/title/${id}/ratings/`, undefined, undefined, 4000);
+    if (!html)
+        return;
+    const match = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+    if (!match)
+        return;
+    try {
+        const next_data = JSON.parse(match[1]);
+        const page_props = next_data?.props?.pageProps;
+        let values =
+            page_props?.contentData?.histogramData?.histogramValues ||
+            page_props?.mainColumnData?.ratingsSummary?.histogram?.histogramValues;
+        if (!Array.isArray(values)) {
+            const hist_match = match[1].match(/"histogramValues":(\[[^\]]+\])/);
+            if (hist_match)
+                values = JSON.parse(hist_match[1]);
+        }
+        if (Array.isArray(values) && values.length === 10) {
+            const histogram = {};
+            for (const item of values) {
+                if (item && item.rating >= 1 && item.rating <= 10 && typeof item.voteCount === 'number') {
+                    histogram[item.rating] = item.voteCount;
+                }
+            }
+            if (Object.keys(histogram).length === 10)
+                return histogram;
+        }
+    } catch (e) {
+        console.error('Error parsing IMDb histogram:', e);
+    }
+}
+
 async function getIMDbInfo(id) {
     const keys = ['40700ff1', '4ee790e0', 'd82cb888', '386234f9', 'd58193b6', '15c0aa3f'];
     const apikey = keys[Math.floor(Math.random() * keys.length)];
@@ -93,7 +127,7 @@ async function getIMDbInfo(id) {
     const imdb_url = `https://p.media-imdb.com/static-content/documents/v1/title/${id}/ratings%3Fjsonp=imdb.rating.run:imdb.api.title.ratings/data.json`;
     let [omdb_data, imdb_data] = await Promise.all([getJSON(omdbapi_url), getJSONP_GM(imdb_url)]);
     omdb_data = omdb_data || {};
-    if (imdb_data && imdb_data.resource) {
+    if (imdb_data?.resource) {
         const resource = imdb_data.resource;
         if (resource.rating) {
             omdb_data.imdbRating = resource.rating;
@@ -101,7 +135,7 @@ async function getIMDbInfo(id) {
         if (resource.ratingCount) {
             omdb_data.imdbVotes = resource.ratingCount;
         }
-        if (resource.ratingsHistograms && resource.ratingsHistograms["IMDb Users"]) {
+        if (resource.ratingsHistograms?.["IMDb Users"]) {
             omdb_data.histogram = resource.ratingsHistograms["IMDb Users"].histogram;
         }
         if (resource.topRank) {
@@ -415,6 +449,7 @@ function linkifyIMDbNode(text_node, url_base) {
         const text_node = imdb_text.nextSibling;
         const id = linkifyIMDbNode(text_node, 'https://www.imdb.com/title/');
 
+        const imdb_histogram_promise = getIMDbHistogram(id);
         const data = await getIMDbInfo(id);
         if (!data)
             return;
@@ -440,7 +475,10 @@ function linkifyIMDbNode(text_node, url_base) {
             interest_sect_level.style.width = '488px';
         // IMDb
         if (!isEmpty(data.imdbRating)) {
-            insertDoubanRatingDiv(ratings, 'IMDb评分', data.imdbRating, `https://www.imdb.com/title/${id}/ratings`, data.imdbVotes, data.histogram);
+            const rating_self = insertDoubanRatingDiv(ratings, 'IMDb评分', data.imdbRating, `https://www.imdb.com/title/${id}/ratings`, data.imdbVotes, data.histogram);
+            if (!data.histogram) {
+                imdb_histogram_promise.then(histogram => insertDoubanHistogram(rating_self, histogram));
+            }
             // IMDb Top 250
             if (!isEmpty(data.topRank) && data.topRank <= 250) {
                 // inject css if needed
@@ -567,6 +605,7 @@ function linkifyIMDbNode(text_node, url_base) {
         if (!id)
             return;
 
+        const imdb_histogram_promise = getIMDbHistogram(id);
         const [imdb_data, douban_data] = await Promise.all([getIMDbInfo(id), getDoubanInfo(id)]);
         const ratings = document.querySelector('.ratings-histogram-chart');
         if (!ratings) {
@@ -575,7 +614,11 @@ function linkifyIMDbNode(text_node, url_base) {
         }
 
         if (imdb_data && !isEmpty(imdb_data.imdbRating)) {
-            insertLetterboxdRating(ratings, 'IMDb', 'https://www.imdb.com/title/' + id, imdb_data.imdbRating, `https://www.imdb.com/title/${id}/ratings`, imdb_data.imdbVotes, imdb_data.histogram);
+            const imdb_ratings_url = `https://www.imdb.com/title/${id}/ratings`;
+            const imdb_el = insertLetterboxdRating(ratings, 'IMDb', 'https://www.imdb.com/title/' + id, imdb_data.imdbRating, imdb_ratings_url, imdb_data.imdbVotes, imdb_data.histogram);
+            if (!imdb_data.histogram) {
+                imdb_histogram_promise.then(histogram => updateLetterboxdHistogram(imdb_el, imdb_ratings_url, imdb_data.imdbVotes, histogram));
+            }
         }
 
         if (douban_data && !isEmpty(douban_data.rating.average) && douban_data.rating.average !== '?') {
