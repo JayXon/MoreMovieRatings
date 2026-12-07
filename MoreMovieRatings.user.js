@@ -192,6 +192,93 @@ function insertDoubanInfo(name, value) {
     }
 }
 
+function attachLetterboxdTooltips(container) {
+    let tip = null;
+    const hide = () => {
+        if (tip) {
+            tip.remove();
+            tip = null;
+        }
+    };
+    container.querySelectorAll('.tooltip').forEach(el => {
+        el.removeAttribute('title');
+        el.addEventListener('mouseenter', () => {
+            hide();
+            const text = el.dataset.originalTitle;
+            if (!text)
+                return;
+            tip = document.createElement('div');
+            tip.className = 'twipsy fade above in';
+            tip.style.top = '0';
+            tip.style.left = '0';
+            tip.style.display = 'block';
+            tip.style.pointerEvents = 'none';
+            const arrow = document.createElement('div');
+            arrow.className = 'twipsy-arrow';
+            const inner = document.createElement('div');
+            inner.className = 'twipsy-inner';
+            inner.textContent = text;
+            tip.append(arrow, inner);
+            document.body.appendChild(tip);
+            if (getComputedStyle(tip).position !== 'absolute') {
+                hide();
+                el.title = text;
+                return;
+            }
+            const rect = el.getBoundingClientRect();
+            tip.style.top = `${rect.top + window.scrollY - tip.offsetHeight}px`;
+            tip.style.left = `${rect.left + window.scrollX + rect.width / 2 - tip.offsetWidth / 2}px`;
+        });
+        el.addEventListener('mouseleave', hide);
+        el.addEventListener('blur', hide);
+    });
+}
+
+function updateLetterboxdHistogram(rating_el, link, num_raters, histogram) {
+    if (!rating_el || !histogram)
+        return false;
+    const columns = [...rating_el.querySelectorAll('tr.column')];
+    const keys = Object.keys(histogram).map(Number).sort((a, b) => a - b);
+    const max = Math.max(...Object.values(histogram));
+    const total = Object.values(histogram).reduce((a, b) => a + b, 0);
+    if (columns.length !== 10 || max <= 0 || total <= 0 || (keys.length !== 10 && keys.length !== 5))
+        return false;
+    let target_columns = columns;
+    if (keys.length === 5) {
+        for (let idx = 0; idx < 10; idx += 2) {
+            columns[idx].remove();
+        }
+        target_columns = columns.filter((_, idx) => idx % 2 === 1);
+    }
+    const has_counts = !isEmpty(num_raters);
+    for (let idx = 0; idx < keys.length; idx++) {
+        const current = histogram[keys[idx]] || 0;
+        const percent = current * 100 / total;
+        const column = target_columns[idx];
+        column.style.setProperty('--value', current / max);
+        const bar = column.querySelector('a.barcolumn');
+        if (bar) {
+            bar.href = link;
+            bar.target = '_blank';
+            const orig_title = bar.dataset.originalTitle || bar.title || '';
+            let new_title = has_counts
+                ? orig_title.replace(/^(?:No|[\d,]+)/, formatNumber(current))
+                : orig_title.replace(/^(?:No|[\d,]+)\s+/, '');
+            if (/\d+%/.test(new_title)) {
+                new_title = new_title.replace(/\d+%/, `${Math.round(percent)}%`);
+            } else if (new_title) {
+                new_title += ` (${Math.round(percent)}%)`;
+            }
+            bar.dataset.originalTitle = new_title;
+        }
+    }
+    rating_el.querySelectorAll('.chart, .stars.-start').forEach(el => {
+        el.style.visibility = '';
+        el.style.pointerEvents = '';
+    });
+    return true;
+}
+
 function insertLetterboxdRating(ratings, title, title_href, rating, link, num_raters, histogram) {
     let new_rating = ratings.cloneNode(true);
     new_rating.querySelector('a[href$="/fans/"]')?.remove();
@@ -199,37 +286,33 @@ function insertLetterboxdRating(ratings, title, title_href, rating, link, num_ra
     title_element.textContent = title;
     title_element.href = title_href;
     title_element.target = '_blank';
-    let average_element = new_rating.querySelector('a.display-rating');
+    let average_element = new_rating.querySelector('a.averagerating');
     if (!average_element) {
-        const average_span = document.createElement('span');
-        average_span.classList.add('average-rating');
         average_element = document.createElement('a');
-        average_element.classList.add('tooltip');
-        average_element.classList.add('display-rating');
-        average_span.append(average_element);
-        new_rating.querySelector('.rating-histogram').before(average_span);
+        average_element.classList.add('averagerating', 'tooltip');
+        const layout = new_rating.querySelector('.rating-histogram .layout') || new_rating.querySelector('.rating-histogram');
+        if (layout) {
+            layout.append(average_element);
+        }
     }
     const average_rating = rating / 2;
     average_element.textContent = average_rating.toFixed(1);
     average_element.href = link;
     average_element.target = '_blank';
-    average_element.title = `Weighted average of ${average_rating.toFixed(2)} based on ${formatNumber(num_raters)} ratings`;
-    if (histogram) {
-        const histogram_elements = new_rating.querySelectorAll('li i');
-        const max = Math.max(...Object.values(histogram));
-        for (let i = 10; i > 0; i--) {
-            const current = histogram[i];
-            const formatted_current = formatNumber(current);
-            const percent = current * 100 / num_raters;
-            if (!histogram_elements[i - 1].previousSibling) {
-                histogram_elements[i - 1].before(histogram_elements[i - 1].parentNode.dataset.originalTitle.replace(/No/, formatted_current) + `(${~~percent}%)`)
-            } else {
-                histogram_elements[i - 1].previousSibling.textContent = histogram_elements[i - 1].previousSibling.textContent.replace(/^[\d,]+/, formatted_current).replace(/\d+%/, ~~percent + '%');
-            }
-            histogram_elements[i - 1].style = `height: ${Math.max(44 / max * current, 1)}px`;
-        }
+    const formatted_raters = formatNumber(num_raters);
+    const tooltip = formatted_raters
+        ? `Weighted average of ${average_rating.toFixed(2)} based on ${formatted_raters} ratings`
+        : `Weighted average of ${average_rating.toFixed(2)}`;
+    average_element.dataset.originalTitle = tooltip;
+    if (!updateLetterboxdHistogram(new_rating, link, num_raters, histogram)) {
+        new_rating.querySelectorAll('.chart, .stars.-start').forEach(el => {
+            el.style.visibility = 'hidden';
+            el.style.pointerEvents = 'none';
+        });
     }
+    attachLetterboxdTooltips(new_rating);
     ratings.after(new_rating);
+    return new_rating;
 }
 
 function linkifyIMDbNode(text_node, url_base) {
@@ -437,7 +520,9 @@ function linkifyIMDbNode(text_node, url_base) {
         const imdb_link = document.querySelector('.text-link a[href*="://www.imdb.com/"]');
         if (!imdb_link)
             return;
-        const id = imdb_link.href.match(/tt\d+/);
+        const id = imdb_link.href.match(/tt\d+/)?.[0];
+        if (!id)
+            return;
 
         const [imdb_data, douban_data] = await Promise.all([getIMDbInfo(id), getDoubanInfo(id)]);
         const ratings = document.querySelector('.ratings-histogram-chart');
@@ -447,11 +532,11 @@ function linkifyIMDbNode(text_node, url_base) {
         }
 
         if (imdb_data && !isEmpty(imdb_data.imdbRating)) {
-            insertLetterboxdRating(ratings, 'IMDb', 'https://www.imdb.com/title/' + id, imdb_data.imdbRating, `https://www.imdb.com/title/${id}/ratings`, imdb_data.imdbVotes, imdb_data.histogram)
+            insertLetterboxdRating(ratings, 'IMDb', 'https://www.imdb.com/title/' + id, imdb_data.imdbRating, `https://www.imdb.com/title/${id}/ratings`, imdb_data.imdbVotes, imdb_data.histogram);
         }
 
-        if (douban_data) {
-            insertLetterboxdRating(ratings, 'Douban', douban_data.url, douban_data.rating.average, douban_data.url + 'comments', douban_data.rating.numRaters, null)
+        if (douban_data && !isEmpty(douban_data.rating.average) && douban_data.rating.average !== '?') {
+            insertLetterboxdRating(ratings, 'Douban', douban_data.url, douban_data.rating.average, douban_data.url + 'comments', douban_data.rating.numRaters);
         }
     }
 })();
