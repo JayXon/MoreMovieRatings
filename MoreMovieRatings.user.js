@@ -11,6 +11,7 @@
 // @match        *://letterboxd.com/film/*
 // @grant        GM.xmlHttpRequest
 // @connect      api.douban.com
+// @connect      m.douban.com
 // @connect      movie.douban.com
 // @connect      p.media-imdb.com
 // @connect      www.omdbapi.com
@@ -116,21 +117,45 @@ async function getDoubanAPI(query) {
     }, "apikey=0ab215a8b1977939201640fa14c66bab");
 }
 
+async function getDoubanHistogram(douban_id) {
+    const data = await getJSON_GM(
+        `https://m.douban.com/rexxar/api/v2/movie/${douban_id}/rating`,
+        { Referer: `https://m.douban.com/movie/subject/${douban_id}/` }
+    );
+    if (data && Array.isArray(data.stats) && data.stats.length === 5 && data.stats.some(v => v > 0)) {
+        return data.stats;
+    }
+}
+
+function doubanStatsToHistogram(stats, num_raters) {
+    if (!Array.isArray(stats) || stats.length !== 5 || !stats.some(v => v > 0))
+        return;
+    const total = isEmpty(num_raters) ? 0 : Number(num_raters.toString().replace(/,/g, ''));
+    const histogram = {};
+    for (let i = 0; i < 5; i++) {
+        histogram[i + 1] = total > 0 ? Math.round(stats[i] * total) : stats[i];
+    }
+    return histogram;
+}
+
 async function getDoubanInfo(id) {
     const data = await getDoubanAPI(`movie/imdb/${id}`);
     if (data) {
         if (isEmpty(data.alt))
             return;
         const url = data.alt.replace('/movie/', '/subject/') + '/';
-        return { url, rating: data.rating, title: data.title };
+        const douban_id = url.match(/\/subject\/(\d+)/)?.[1];
+        return { id: douban_id, url, rating: data.rating, title: data.title };
     }
     // Fallback to search.
     const search = await getJSON_GM(`https://movie.douban.com/j/subject_suggest?q=${id}`);
-    if (search && search.length > 0 && search[0].id) {
-        const abstract = await getJSON_GM(`https://movie.douban.com/j/subject_abstract?subject_id=${search[0].id}`);
-        const average = abstract && abstract.subject && abstract.subject.rate ? abstract.subject.rate : '?';
+    if (search?.[0]?.id) {
+        const douban_id = search[0].id;
+        const abstract = await getJSON_GM(`https://movie.douban.com/j/subject_abstract?subject_id=${douban_id}`);
+        const average = abstract?.subject?.rate || '?';
         return {
-            url: `https://movie.douban.com/subject/${search[0].id}/`,
+            id: douban_id,
+            url: `https://movie.douban.com/subject/${douban_id}/`,
             rating: { numRaters: '', max: 10, average },
             title: search[0].title,
         };
@@ -151,27 +176,37 @@ function formatNumber(n) {
     return Number.isNaN(num) ? s : new Intl.NumberFormat('en-US').format(num);
 }
 
+function insertDoubanHistogram(rating_self, histogram) {
+    if (!rating_self || !histogram || rating_self.nextElementSibling?.classList.contains('ratings-on-weight'))
+        return;
+    const keys = Object.keys(histogram).map(Number).sort((a, b) => b - a);
+    const max = Math.max(...Object.values(histogram));
+    const total = Object.values(histogram).reduce((a, b) => a + b, 0);
+    if (max <= 0 || total <= 0)
+        return;
+    const is_five_star = keys.length === 5;
+    let histogram_html = '<div class="ratings-on-weight">';
+    for (const i of keys) {
+        const percent = histogram[i] * 100 / total;
+        const label = is_five_star ? `${i}星` : `${i}`;
+        const label_style = is_five_star ? '' : ' style="width:18px;text-align:center"';
+        histogram_html += `<div class="item">
+            <span class="stars${i} starstop"${label_style}>${label}</span>
+            <div class="power" style="width:${64 / max * histogram[i]}px"></div>
+            <span class="rating_per">${percent.toFixed(1)}%</span>
+            <br>
+        </div>`;
+    }
+    histogram_html += '</div>';
+    rating_self.insertAdjacentHTML('afterend', histogram_html);
+}
+
 function insertDoubanRatingDiv(parent, title, rating, link, num_raters, histogram) {
     let star = (5 * Math.round(rating)).toString();
     if (star.length == 1)
         star = '0' + star;
     if (typeof rating === 'number')
         rating = rating.toFixed(1);
-    let histogram_html = '';
-    if (histogram) {
-        histogram_html += '<div class="ratings-on-weight">';
-        const max = Math.max(...Object.values(histogram));
-        for (let i = 10; i > 0; i--) {
-            const percent = histogram[i] * 100 / num_raters;
-            histogram_html += `<div class="item">
-                <span class="stars${i} starstop" style="width:18px;text-align:center">${i}</span>
-                <div class="power" style="width:${64 / max * histogram[i]}px"></div>
-                <span class="rating_per">${percent.toFixed(1)}%</span>
-                <br>
-            </div>`;
-        }
-        histogram_html += '</div>';
-    }
     parent.insertAdjacentHTML('beforeend',
         `<div class="rating_logo">${title}</div>
         <div class="rating_self clearfix">
@@ -180,7 +215,11 @@ function insertDoubanRatingDiv(parent, title, rating, link, num_raters, histogra
                 <div class="ll bigstar${star}"></div>
                 <div style="clear: both" class="rating_sum"><a href=${link} target=_blank>${formatNumber(num_raters)}人评价</a></div>
             </div>
-        </div>` + histogram_html);
+        </div>`);
+    const rating_selfs = parent.querySelectorAll('.rating_self');
+    const rating_self = rating_selfs[rating_selfs.length - 1];
+    insertDoubanHistogram(rating_self, histogram);
+    return rating_self;
 }
 
 function insertDoubanInfo(name, value) {
@@ -348,11 +387,15 @@ function linkifyIMDbNode(text_node, url_base) {
             rating_wrap.className = 'rating_wrap';
             sectl.appendChild(rating_wrap);
 
-            const data = await getDoubanAPI(`movie/${douban_id}`)
+            const douban_histogram_promise = getDoubanHistogram(douban_id);
+            const data = await getDoubanAPI(`movie/${douban_id}`);
 
             if (data && data.rating && !isEmpty(data.rating.average)) {
-                insertDoubanRatingDiv(rating_wrap, '豆瓣评分', data.rating.average, `https://movie.douban.com/subject/${douban_id}/collections`, data.rating.numRaters);
+                const rating_self = insertDoubanRatingDiv(rating_wrap, '豆瓣评分', data.rating.average, `https://movie.douban.com/subject/${douban_id}/collections`, data.rating.numRaters);
                 rating_wrap.title = '此条目的豆瓣评分已被和谐，MoreMovieRatings恢复了部分评分';
+                douban_histogram_promise.then(stats => {
+                    insertDoubanHistogram(rating_self, doubanStatsToHistogram(stats, data.rating.numRaters));
+                });
             }
             // Move it down to leave space for fixed rating.
             if (document.querySelector('#movie-rating-iframe'))
@@ -536,7 +579,13 @@ function linkifyIMDbNode(text_node, url_base) {
         }
 
         if (douban_data && !isEmpty(douban_data.rating.average) && douban_data.rating.average !== '?') {
-            insertLetterboxdRating(ratings, 'Douban', douban_data.url, douban_data.rating.average, douban_data.url + 'comments', douban_data.rating.numRaters);
+            const douban_comments_url = douban_data.url + 'comments';
+            const douban_el = insertLetterboxdRating(ratings, 'Douban', douban_data.url, douban_data.rating.average, douban_comments_url, douban_data.rating.numRaters);
+            if (douban_data.id) {
+                getDoubanHistogram(douban_data.id).then(stats => {
+                    updateLetterboxdHistogram(douban_el, douban_comments_url, douban_data.rating.numRaters, doubanStatsToHistogram(stats, douban_data.rating.numRaters));
+                });
+            }
         }
     }
 })();

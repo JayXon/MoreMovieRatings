@@ -21,7 +21,7 @@ Show IMDb ratings on Douban, and vice versa
 ### Letterboxd
 
 * IMDb ratings, number of voters and histogram
-* Douban ratings and number of voters (no histogram data, letterboxd histogram is shown)
+* Douban ratings, number of voters and histogram
 
 ## Install
 Make sure you have a working userscript manager (`Greasemonkey`, `Tampermonkey`, etc.)
