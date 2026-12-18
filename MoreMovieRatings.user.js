@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MoreMovieRatings
 // @namespace    http://www.jayxon.com/
-// @version      0.7.4
+// @version      0.7.5
 // @description  Show IMDb ratings on Douban, and vice versa
 // @description:zh-CN 豆瓣和IMDb互相显示评分
 // @author       JayXon
@@ -179,7 +179,14 @@ async function getDoubanInfo(id) {
             return;
         const url = data.alt.replace('/movie/', '/subject/') + '/';
         const douban_id = url.match(/\/subject\/(\d+)/)?.[1];
-        return { id: douban_id, url, rating: data.rating, title: data.title };
+        const alt_title = data.alt_title?.includes(' / ') ? data.alt_title.split(' / ')[0].trim() : '';
+        return {
+            id: douban_id,
+            url,
+            rating: data.rating,
+            title: alt_title || data.title,
+            needs_subject_title: isEmpty(data.alt_title),
+        };
     }
     // Fallback to search.
     const search = await getJSON_GM(`https://movie.douban.com/j/subject_suggest?q=${id}`);
@@ -588,9 +595,17 @@ function linkifyIMDbNode(text_node, url_base) {
 
         let douban_rating = imdb_rating.cloneNode(true);
         douban_rating.firstElementChild.textContent = 'Douban RATING';
-        douban_rating.children[1].href = data.url;
-        douban_rating.children[1].target = '_blank';
-        douban_rating.children[1].title = data.title;
+        const douban_link = douban_rating.children[1];
+        douban_link.href = data.url;
+        douban_link.target = '_blank';
+        douban_link.title = data.title;
+        if (data.needs_subject_title && data.id) {
+            getDoubanAPI(`movie/subject/${data.id}`).then(subject => {
+                if (subject && !isEmpty(subject.title)) {
+                    douban_link.title = subject.title;
+                }
+            });
+        }
         const rating_div = douban_rating.querySelector('div[data-testid="hero-rating-bar__aggregate-rating__score"]');
         rating_div.firstElementChild.textContent = data.rating.average;
         rating_div.nextElementSibling.nextElementSibling.textContent = new Intl.NumberFormat("en-US", {
