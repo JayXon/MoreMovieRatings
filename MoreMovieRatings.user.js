@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MoreMovieRatings
 // @namespace    http://www.jayxon.com/
-// @version      0.7.5
+// @version      0.7.6
 // @description  Show IMDb ratings on Douban, and vice versa
 // @description:zh-CN 豆瓣和IMDb互相显示评分
 // @author       JayXon
@@ -263,6 +263,247 @@ function insertDoubanRatingDiv(parent, title, rating, link, num_raters, histogra
     return rating_self;
 }
 
+const TOMATO_ICONS = {
+    fresh: '<svg class="mmr-rt-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c-5 0-8.6 3.1-8.6 7.3 0 4.3 3.5 7.7 8.6 7.7s8.6-3.4 8.6-7.7c0-4.2-3.6-7.3-8.6-7.3z" fill="#fa320a"/><ellipse cx="8.4" cy="11.4" rx="1.6" ry="2.5" transform="rotate(-22 8.4 11.4)" fill="#ff7d5c" opacity="0.65"/><path d="M12 7.2c-1.8 0-3.5.7-4.8 1.9.7-1.6 1.8-2.6 3.4-3.1-1.3-.5-2.7-.5-4 .1 1.3-1.2 3.1-1.7 4.9-1.1l.5-2.2c.1-.4.6-.6 1-.4.4.1.6.6.4 1l-.6 1.8c1.7-.7 3.5-.3 4.8.9-1.3-.6-2.7-.6-4-.1 1.6.5 2.7 1.5 3.4 3.1-1.3-1.2-3-1.9-5-1.9z" fill="#3da62c"/></svg>',
+    rotten: '<svg class="mmr-rt-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 3.2c1.1 0 1.7 1.3 1.5 2.7-.2 1.2.6 1.7 1.6 1.1 1.3-.8 2.9-1.3 3.7-.3.8.9.1 2.5-1.2 3.5-1 .8-.8 1.7.4 2.1 1.6.5 2.8 1.5 2.5 2.7-.3 1.2-1.8 1.5-3.4 1.1-1.1-.3-1.8.3-1.5 1.5.4 1.6.1 3.1-1.1 3.4-1.2.3-2.3-.9-3-2.4-.5-1.1-1.5-1.1-2.1 0-.9 1.5-2.1 2.5-3.2 1.9-1.1-.6-.9-2.2-.2-3.6.5-1 .1-1.8-1-1.9-1.6-.1-2.9-.9-2.8-2.2.1-1.2 1.6-1.9 3.2-1.8 1.2.1 1.7-.7 1-1.8-.9-1.3-1.2-2.8-.1-3.5 1.1-.7 2.5.2 3.5 1.4.8.9 1.7.7 1.9-.6.2-1.4.8-2.3 1.3-2.3z" fill="#5aa829"/><circle cx="10.2" cy="11.8" r="2.2" fill="#468b1e" opacity="0.45"/><circle cx="14.2" cy="13.2" r="1.4" fill="#468b1e" opacity="0.45"/></svg>',
+    full: '<svg class="mmr-rt-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.5" cy="7.5" r="2.6" fill="#ffd54f"/><circle cx="12" cy="6.2" r="2.9" fill="#ffca28"/><circle cx="15.5" cy="7.6" r="2.5" fill="#ffd54f"/><circle cx="10.2" cy="9.2" r="2.2" fill="#ffe082"/><circle cx="14" cy="9.2" r="2.2" fill="#ffe082"/><path d="M5.5 9.8h13l-1.7 11.2H7.2L5.5 9.8z" fill="#e53935"/><path d="M8.7 9.8h2.2l-.5 11.2H8.9L8.7 9.8zm4.4 0h2.2l-.2 11.2h-1.5l-.5-11.2z" fill="#fff"/><rect x="4.8" y="9" width="14.4" height="1.8" rx="0.8" fill="#c62828"/></svg>',
+    spilled: '<svg class="mmr-rt-icon" viewBox="0 0 24 24" aria-hidden="true"><g transform="translate(-1.5 -1.5) rotate(125 12 12)"><path d="M7.5 6.5h9l-1.2 9.5H8.7L7.5 6.5z" fill="#e53935"/><path d="M10.1 6.5h1.6l-.3 9.5h-1.1l-.2-9.5zm2.9 0h1.6l-.2 9.5h-1.1l-.3-9.5z" fill="#fff"/><rect x="6.9" y="5.8" width="10.2" height="1.5" rx="0.6" fill="#c62828"/></g><circle cx="17.2" cy="16.8" r="1.8" fill="#8bc34a"/><circle cx="19.8" cy="18.5" r="1.5" fill="#7cb342"/><circle cx="15.2" cy="19.6" r="1.5" fill="#9ccc65"/></svg>',
+};
+
+function ensureDoubanExtraRatingStyles() {
+    if (document.getElementById('mmr-douban-extra-style'))
+        return;
+    const style = document.createElement('style');
+    style.id = 'mmr-douban-extra-style';
+    style.textContent = `
+        #interest_sectl .mmr-extra-ratings {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            box-sizing: border-box;
+        }
+        #interest_sectl .mmr-extra-ratings--separated {
+            margin-top: 10px;
+            padding-top: 10px;
+            border-top: 1px solid #eaeaea;
+        }
+        #interest_sectl .mmr-score-card,
+        #interest_sectl a.mmr-score-card:link,
+        #interest_sectl a.mmr-score-card:visited {
+            flex: 1 1 0;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 3px;
+            padding: 5px 2px 6px;
+            background: #fafafa;
+            border: 1px solid #ececec;
+            border-radius: 6px;
+            text-decoration: none;
+            color: #494949;
+            box-sizing: border-box;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
+        }
+        #interest_sectl a.mmr-score-card:hover,
+        #interest_sectl a.mmr-score-card:active {
+            background: #f1f1f1;
+            border-color: #dcdcdc;
+            color: #111;
+            text-decoration: none;
+        }
+        #interest_sectl .mmr-score-card--wide {
+            flex: 1 0 100%;
+            padding: 5px 8px 6px;
+        }
+        #interest_sectl .mmr-score-card--row,
+        #interest_sectl .mmr-score-card:only-child:not(.mmr-score-card--wide) {
+            flex: 1 0 100%;
+            flex-direction: row;
+            justify-content: space-between;
+            padding: 5px 8px;
+        }
+        #interest_sectl .mmr-score-label {
+            font-size: 11px;
+            line-height: 1.2;
+            color: #9b9b9b;
+            white-space: nowrap;
+        }
+        #interest_sectl .mmr-score-value {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 3px;
+            height: 24px;
+            line-height: 1;
+        }
+        #interest_sectl .mmr-rt-scores {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            height: 24px;
+            line-height: 1;
+        }
+        #interest_sectl .mmr-rt-item {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+        }
+        #interest_sectl .mmr-rt-icon {
+            width: 22px;
+            height: 22px;
+            flex-shrink: 0;
+            display: block;
+        }
+        #interest_sectl .mmr-rt-num {
+            font-size: 15px;
+            font-weight: 700;
+            color: #494949;
+            font-variant-numeric: tabular-nums;
+            letter-spacing: -0.2px;
+            white-space: nowrap;
+        }
+        #interest_sectl .mmr-meta-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 28px;
+            height: 24px;
+            padding: 0 6px;
+            border-radius: 4px;
+            font-size: 14px;
+            font-weight: 700;
+            line-height: 1;
+            font-variant-numeric: tabular-nums;
+            box-sizing: border-box;
+        }
+    `;
+    document.head.appendChild(style);
+}
+
+function createDoubanScoreCard(url, tooltip, label_text, extra_class) {
+    const card = document.createElement(url ? 'a' : 'div');
+    card.className = extra_class ? `mmr-score-card ${extra_class}` : 'mmr-score-card';
+    if (url) {
+        card.href = url;
+        card.target = '_blank';
+        card.rel = 'noopener noreferrer';
+    }
+    if (tooltip) {
+        card.title = tooltip;
+    }
+    const label = document.createElement('span');
+    label.className = 'mmr-score-label';
+    label.textContent = label_text;
+    card.appendChild(label);
+    return card;
+}
+
+function insertDoubanExtraRatings(parent, id, data, tomato_score, has_imdb) {
+    const metascore_num = isEmpty(data.Metascore) ? NaN : parseInt(data.Metascore, 10);
+    const has_metascore = !Number.isNaN(metascore_num);
+    const tomato_num = isEmpty(tomato_score) ? NaN : parseInt(tomato_score, 10);
+    const has_tomato = !Number.isNaN(tomato_num);
+    if (!has_tomato && !has_metascore)
+        return;
+
+    ensureDoubanExtraRatingStyles();
+    const container = document.createElement('div');
+    container.className = has_imdb ? 'mmr-extra-ratings mmr-extra-ratings--separated' : 'mmr-extra-ratings';
+
+    const user_meter_num = isEmpty(data.tomatoUserMeter) ? NaN : parseInt(data.tomatoUserMeter, 10);
+    const has_audience = has_tomato && !Number.isNaN(user_meter_num);
+
+    // Rotten Tomatoes
+    if (has_tomato) {
+        const is_fresh = tomato_num >= 60;
+        let tomato_url = '';
+        if (!isEmpty(data.tomatoURL) && /^https?:\/\//i.test(data.tomatoURL)) {
+            tomato_url = data.tomatoURL.replace(/^http:\/\//i, 'https://');
+        } else if (!isEmpty(data.Title)) {
+            tomato_url = `https://www.rottentomatoes.com/search?search=${encodeURIComponent(data.Title)}`;
+        }
+        let tooltip = `Rotten Tomatoes: ${tomato_score} (${is_fresh ? 'Fresh' : 'Rotten'})`;
+        if (has_audience) {
+            tooltip += ` · Audience: ${user_meter_num}%`;
+        }
+        const card = createDoubanScoreCard(
+            tomato_url,
+            tooltip,
+            '烂番茄',
+            has_audience ? 'mmr-score-card--wide' : ''
+        );
+
+        const value_wrap = document.createElement('span');
+        value_wrap.className = has_audience ? 'mmr-rt-scores' : 'mmr-score-value';
+
+        const addTomatoItem = (target, icon_key, text) => {
+            const item = document.createElement('span');
+            item.className = 'mmr-rt-item';
+            item.insertAdjacentHTML('beforeend', TOMATO_ICONS[icon_key]);
+            const num = document.createElement('span');
+            num.className = 'mmr-rt-num';
+            num.textContent = text;
+            item.appendChild(num);
+            target.appendChild(item);
+        };
+
+        if (has_audience) {
+            addTomatoItem(value_wrap, is_fresh ? 'fresh' : 'rotten', tomato_score);
+            const user_rating = parseFloat(data.tomatoUserRating);
+            const is_liked = !Number.isNaN(user_rating) ? user_rating >= 3.5 : user_meter_num >= 60;
+            addTomatoItem(value_wrap, is_liked ? 'full' : 'spilled', `${user_meter_num}%`);
+        } else {
+            value_wrap.insertAdjacentHTML('beforeend', TOMATO_ICONS[is_fresh ? 'fresh' : 'rotten']);
+            const num = document.createElement('span');
+            num.className = 'mmr-rt-num';
+            num.textContent = tomato_score;
+            value_wrap.appendChild(num);
+        }
+
+        card.appendChild(value_wrap);
+        container.appendChild(card);
+    }
+
+    // Metascore
+    if (has_metascore) {
+        let meta_bg;
+        let meta_fg = '#fff';
+        let meta_desc;
+        if (metascore_num >= 61) {
+            meta_bg = '#54b32a';
+            meta_desc = metascore_num >= 81 ? 'Universal Acclaim' : 'Generally Favorable';
+        } else if (metascore_num >= 40) {
+            meta_bg = '#ffcc33';
+            meta_fg = '#262626';
+            meta_desc = 'Mixed or Average';
+        } else {
+            meta_bg = '#e53935';
+            meta_desc = metascore_num >= 20 ? 'Generally Unfavorable' : 'Overwhelming Dislike';
+        }
+        const card = createDoubanScoreCard(
+            `https://www.imdb.com/title/${id}/criticreviews`,
+            `Metascore: ${metascore_num}/100 (${meta_desc})`,
+            'Metascore',
+            has_audience ? 'mmr-score-card--row' : ''
+        );
+        const value_wrap = document.createElement('span');
+        value_wrap.className = 'mmr-score-value';
+        const badge = document.createElement('span');
+        badge.className = 'mmr-meta-badge';
+        badge.style.backgroundColor = meta_bg;
+        badge.style.color = meta_fg;
+        badge.textContent = String(metascore_num);
+        value_wrap.appendChild(badge);
+        card.appendChild(value_wrap);
+        container.appendChild(card);
+    }
+
+    parent.appendChild(container);
+}
+
 function insertDoubanInfo(name, value) {
     const info = document.querySelector('#info');
     if (info) {
@@ -460,7 +701,11 @@ function linkifyIMDbNode(text_node, url_base) {
         const data = await getIMDbInfo(id);
         if (!data)
             return;
-        if (isEmpty(data.imdbRating) && isEmpty(data.Metascore)) {
+        const tomato_score = data.Ratings?.find(r => r.Source === 'Rotten Tomatoes')?.Value || null;
+        const has_imdb = !isEmpty(data.imdbRating);
+        const has_metascore = !isEmpty(data.Metascore) && !Number.isNaN(parseInt(data.Metascore, 10));
+        const has_tomato = !isEmpty(tomato_score) && !Number.isNaN(parseInt(tomato_score, 10));
+        if (!has_imdb && !has_metascore && !has_tomato) {
             console.log('MoreMovieRatings: No ratings found');
             return;
         }
@@ -481,7 +726,7 @@ function linkifyIMDbNode(text_node, url_base) {
         if (interest_sect_level)
             interest_sect_level.style.width = '488px';
         // IMDb
-        if (!isEmpty(data.imdbRating)) {
+        if (has_imdb) {
             const rating_self = insertDoubanRatingDiv(ratings, 'IMDb评分', data.imdbRating, `https://www.imdb.com/title/${id}/ratings`, data.imdbVotes, data.histogram);
             if (!data.histogram) {
                 imdb_histogram_promise.then(histogram => insertDoubanHistogram(rating_self, histogram));
@@ -504,66 +749,8 @@ function linkifyIMDbNode(text_node, url_base) {
             }
         }
 
-        // Metascore
-        if (!isEmpty(data.Metascore)) {
-            const metascore = parseInt(data.Metascore);
-            let metacolor;
-            if (metascore >= 60)
-                metacolor = '#6c3';
-            else if (metascore >= 40)
-                metacolor = '#fc3';
-            else
-                metacolor = '#f00';
-            ratings.insertAdjacentHTML('beforeend',
-                `<br>Metascore:
-                <span style="background-color: ${metacolor}; color: #fff; height: 24px; width: 24px; line-height: 24px; vertical-align: middle; display: inline-block; text-align: center; font-weight: bold">
-                    ${data.Metascore}
-                </span>`
-            );
-        }
-
-        // Rotten Tomatoes
-        let tomato_score = null;
-        for (let i in data.Ratings) {
-            if (data.Ratings[i].Source == 'Rotten Tomatoes') {
-                tomato_score = data.Ratings[i].Value;
-                break;
-            }
-        }
-        if (tomato_score) {
-            ratings.insertAdjacentHTML('beforeend', '<br>');
-
-            const tomatoimg = {
-                'certified': 'iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAEyElEQVR4AdWTY4DkSABGXyXpTqYxRk+PT2sLZ9u2bdu2bdvmeG27b8dWWkhSZxO/7sWo7xX53yP4C/yGGtx7M/f+20xWtivNE5mOBAGicp4zZ+4C53Pg3X8l0DVh3H+695GjDuLwxqjklsd8lBbaDN/Y+vZaP89FcaHDqDyn9dQbkxcBz/xtwaAC19CZz3jm1a4X+gfVOhcfH+G9SjejBqeonaMzYpDFgy96OHi3GMUBG78Oi2fw3lG3mwcAsT8VDP4m/FV97pd9GB/WGDS1KRQVSE4+IMxDs3OZEjTJVGwkMHJQikPPz+SW80z6TMGSma7lwNA/FBiaMFY+m9V307uanpUuOfmgKO9U6l+HR4lZKue9HKQs6HDqZm3oikN/WLAipHHZPX5KAjbnHh7htefFPcCZfI/Gzzh3d//NxaNj+hYtBg++4qG8THLkPjGqm7O5e3ohfQv6aGkQxNI34ooxK8nwwdANbIZtlGLUJjajh1sEjzHOGHXowE1A629a0Pt2Vuym9zRji/EpSgocKsocLvyigh7Nz4LVCTxzenAhMXYsYJdglHHlvWwV6MaMCl76OI0PanROODDCp2/LH1vxo2Byhb5Z9XPu2qNu9JHhl1xwdJgQmTxYE6AkIVmUpaFKgcsFAUUwfrrJ/CIXnjGCC8vX8dS7GmZEECxwGO6jFQj+QnDqlhlX335H8goFAaqksdbLxx/ks9faGHqGxsW7ZeCNSbRei/WjvJz2Qi+jVsWYm6XSMtTNTic30tCnMHyjFMl13h+zNX5cUEjHUnCkgHZB5u1+DvYluW+cQXxsBkWmxa5zTQY1WNwmFELFGsPXCEYOOIysj6MZfoacY2IlVaTb4TeDLEAIW0UCqToDxxaIPJWzvQauiAuJRqo4RSoe46DP+5kxwYcEpABUSHyShn52GGwBUe23gvqQtU5J6EgNFFNF1UDRBcKrIoJ+SElEdwzFLSiwYKMVMRQBErAERBQHY5WOXurQFib+G8H8hvgnyoCXL9bGsRokVliiNMdRZBy1O4qqqCTaTGhPIWLg9Fnca6cYprkwHQdHKuQuTRKIChbPEp/8RhBOOD33vas0dRZdUrzDhdvyxGMPc8TRx4G0KdtgI6ZOHE9HcwPX3HgTjz76KG9VVhOq+ozLH36IpfPn49EVojc4HHPErjQ3zO35jaB4WP7F9WPLi70rY8xpNJm9cAVjmsMYHi+azCXc20V1kyTUESPl7uHFV98jsMlwTDNBTTPsd9Il335vcATqpOBRwNE/CrICaUcUb2js3dJuo/TbrP3oCzq7ljKz3WL9nDcZ1OlQvtmevL8uwsKuJPH+TGa0xhk+qBB/YQXvrYvy8hM3EdjvEtpMSVZMEl7acefCytZLRGbAc9wxD41+tDeUojIkiX/cCgKMybnEpnei+DUc00IIkFIihIIQgmQq+e2zy+OGpETNMbC/mQRZBsVjM9huTx+rq8IIAN3jOmT/28c//1FlBDuRAkBLOM1OOBni7yBxlOy0LSxVQqZOsSLJlomFdU+v3kkD8Aa8g1r7QF3aRv/KvhoBQ4Bi/gG2Y5+lKNrx/lxPhdgukJbwGkMmHD+iDQD/oLxPfGWZ1wA6/Hc86d7di7fccJbb5R7N/56vAEDvDGwghbBBAAAAAElFTkSuQmCC',
-                'fresh': 'iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAFBElEQVR4Aa2VA7TszBpEd6c7yfiY13q2bdu2bdu2bdu2bdtHGGei7u9l8Ju4tVaNsKtaieJsyA917djNjrzk9z/a/hzwKc6BDGdDpbo/e3i1es3NYPtrrX+1K0B0XAI8rUJtvKA6E+6J/9XV57/I9PX/mGX/A77D2ZQ6xRuFBzgAE+r6ngvO3ODoFVfuV58LyvZPvSs1zt+wP/3W/56YRPnuf3698xGgc45GIChvam/1KqsXnLnYwQvN3nTPhWeulXStIXO0kjb/+vh/zEVue/AZUvPi1f8kgx+ttT8GJGd7BABTvlm5/NX3vlEuM3/TxaUSTdH8+7d9yv/oUGsY6pecJlguMb8z2M7/3Pvd5k+3Pv/DP+y8D/jXWQYESgXXPDh7p/lbHnhcfqh6QV02DFKo4fhnU6hVNIcWNO4fEUEno1sExg2fcGvw73984l8v/M5vN98CJKcbMOXpmdtecvWljasu3fNif4459p+UPx30+f6NF9ChR9bLiaqG0PeY++uA+759g1rHsjal+d2hkJ9dosLar7ff88Wv/euRwPYpAspKlZ+8uvzWix1o3PFyu5YlrSAsrODpt1vk9/tC7vyONbpW+MpN5hkcrnCjLzS5ywe2yX2FlwstDd89EvCTne6HX/aX/90DiE4MeHh95glPm5t7fqWqyBYNa4s+67OGv84FfPlgmUN/6/O4r7ao/zvn+0XjN99/menA48kv/C9hIuRG4TswuaPvK17YbT4NeDaAdwE/uPADGtMPV3VNuuwTzfv8YUbzw1mffxrFdX/X5cH/TPCXA9pHQq7Ycdzxg9sMrBCXNZ5jpMyDQRHqKcV9a1MP/fygf/HCmJuUardaDM2yqiqkoalO+1y3EXD9IMTzFH7FJ1tIiHQKqdCZN1z5rwl/+GWfqKKY3RUEheIkzXt64abl6q2BX5orh+Wr4wMlUKGCqoaZMt5CHVUyJO2EfLODF+dQUtgSeL7H5X4VQS6Id0o4gAOuGJavCWD2G3MIBSiFGAWeQrRGygGqXoIhWHuFx9+pwkkAB9YzlIJMn4SXCTxFmNFmH4ApKVXCAVYgH1uSDNcejJ/7KZLZwoLkbvw9inIuoECGhglCSIFYhIE4H8A0rdtdzlklFlQkSD9HBTHWOZTWSJpDO0H1LcQCiYCVERg1AU9aJwgRMED4n827AOZ3efLrC2bBRaQn2HaGNuDsMCxHlMLlDgq4a2fQdhAJOBA1BmeT1hHD1kJfHD3n+FUa/xbAfDmOPnvrSv2O0negwUqOShwq9MBTkDskLty20BRcIghCJpw0HQzBhZ2li9DKUr4fDz4zCeh/7odp/N3LB6Ur03GQgnQtEqoTA4hB+oIkQgYjeMKkNePWXWfp2Jx2nvHrOPrRr7Pk0wAK4CrFlnrX3MrHpjxvGgAP0JOvRRAL1o3hyaR1xLCxG8HbtoC7bNR8LYk7n8iy2wJfOsXF7o7Vxj1eOr3w+lCpEsJIMrKQAhlCDEQiI/ecK2xpuXHrVhKzlSXZ16x9MPDm071c36Rcu9XTp+ZecNj4xxyQTxYxnrTuU1gsPetonwDOEpppwj/z/G8/FnkS8MEzveEcMv7R+9amH3bdcuWWs57ZOxA32R1CT9x4ngu38rQAx/w3zf73B3Gf+BO8Cvjj6d9wTkdHjH+BS4Wla1zQhFde0PqCGuaK9n4zy9LNLGn+O0//8A/rvrsG3wB+xxno/+N5rMoDguFXAAAAAElFTkSuQmCC',
-                'rotten': 'iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAFZ0lEQVR4Ac1UA5Qj7RYMhwjGtk10upOsbTtr28YoM6uxbRtr29Zv22a9O3q265w6za+uwPtr0Jfo+npGWmuDBzsUmDmYTOYL+GLevwsSCwNmbVzQq02XGbRcZZBWF/VDgMoumc/ni/51dT5PMGK2e8uJ+yR+TYHGSyw6bjI4Uhn9i8zGaNi/rC/SEZqu14a+X3eRRWEnsYNFEV2zmxVwCTRf+fv/CsVCqaFcP5zS6ScQ8vX+qrCugdhW31jHpfvHiUt8LpWdYJHZqEBmgwLZTQoklSpg5Sqd1v+/qZ3xcM3G0GuZdWO+0BYM/yh0iFO+SFdo9mfFnfzMVmw7EvLGnszwDwKUtomWzpJpuzKivslq4nC4gkV6HYcFO0Le0zEQ2/MIBjK9wPXaqPcbLo6hGo3H2YfTUXFyAryibVP+RNzS0WRIZn3El513GFSeY5Fcx/5q7iSZbOYombJOG/nN0SolDpVzCB7kkNt/xj3Mam9KtZLqokRqjRpZTYNRc3Ykxi8JfC4QCoz/wECI0mpj01UFyk+zyGjhkNKoQuQo57Ie426yhTvSGRJRImK4U1FPjcRCySiN14XDFRwSilloiXRFer0KU9YEfUx1sfnD9PjI55SdYlByksORWhZJ5PHymIiPKYopcnuTieuTon44WsVhV2b096M1nicmL/O9ElvA/qIt5ZBUxuJgGaWxkkgRRY/1eEbz8ocRiPVEVpOW+1zKP9brfWwJBy0d2put+GVnGvNrQhGLeGJiCQvyGgeJ9B1JNSpoy5WIp/9jCllM3xAKmbXxvj8/tdQ9oUMcMpfFhn+SSIdIDIml5F05RwIs4sjb35LEY4hT14ciYqTHNz6MwzOXQOsrEkvDWPJewvtroC6xDVDbpx8oYn89VMshsYolT8nbavK8pptKpDQpsSE5Guau8nahjtCFz+cJe8bzr4EicLawN2KlFgbBFtSiW1Ijv87q4JDazCGtpY/NbM81o40MVzJQTHA7ae4snSqxMlLrmeh6UfcY/NnF4BxovnZ5TMhre3Iiv9qaFvHpgaLo7zNau0XZPnJIb+0mS+IsyDByqV5ZnQrElDDYmBL5w+xtQW+rpnlesPSQL/+DiZbbGY/clhb+Sd7xnoPE3mtmO4ucrl5vM0k0u5Mj0to4zaH8ghJVl1WouqRG3dXBaLk1DJ33RuH4gwlIrh4OP7VDqUDUF03wEMei5AYFCfaIEVnkHe8VyyCPS86qUHpWjfLzA9F4YyjiC5U/RI5wur5iT8T7px9NxenHM3DmyWycfzYXF15ocOe1xcisHQtbP/NtNO2hPEtX6ZyY4sivKy5wKD6jQs1lNfI6VVBO9bjoq7TPT6sf/N3Jx5Nw/P5UXH5pDtbsY94X6QlDdQzF0Zu0qvdvv7oYF19aiEsvLcD55wt6ruceaDBoms81O1/z/bzu/R400P5o0fEhaL89FmUnR4MZ59ZG3SEX6Yls1sYwL918ZSF5Nx/XX1mEmhNTYOko2csjWHuaripun4irLy9A15056LgxG81XZhCnY8zCwFfdI2xo8gnd+bJykU4KG+gQa+9lqhGKBEa9q1hgsmBz+PUbJHz2iQZnHmsoCg0mzA19nb65dDvHjHPvKOmaiOKuSUij1CRXjcburEHwYR0vmzlIdvH+FlQTPKpPPZiD1qszUHd+CkU5HbNWRf1I0z+gp72pPQfO8Lm3PFaBRfsZTN8agbCRbu/pGekMobY1/5sGTCwN1Uv2Mh/HFQ3r8WzO+mjYeZi108TKfn84bbzNdjr4W5abOUgTxboiP94/AjIyyD3KrtMl2OaWsZnBnh7P/p0QUcGltiarjC0MD4j1hNG8/yf8BrCAoJdN16WUAAAAAElFTkSuQmCC',
-                'full': 'iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAFK0lEQVR4AZTNQ4DsWAAF0JsXFJIygm/btm3btoXN2LZt27bRtm2nKprGdlr3mYegndA0ocMhV5gQilzdO+CmJ25c9uonL576dtwIaSLQEo/b4aUag/9Ju8CC2SMXvvP8kQ/uuW7Vfdu3bdkxdfLkWZNHKdPO7Z5288wJvRY8eOuORy4cmn4ZgNUpQJF8XWZM6DH7zMEFF7o52bFrZvQ53G/kVNnrZ4WqyiJj0crVM568afkbC4bZ9nf30SMH9vYM7TDg8/C+2y/NffiFOzZ8On6oNM0VFk04esLUSmCodfaKzDRaL/sFvoCd93Xvj5lzV8zZu2XCoQ4BTo7hH7pp3RMrlk9f6g0rdF3BP+AYjYS72VGUGgPG0hES/SgvZlBTrsGqL4TXU0sU0d6dt3N8m4AblOeOwd0fmT1JWuUMjQYIi/rKepSn/IyKrBgwQg9wPAOV6Ql/r/7wSjx0tQJ15dWYMm7IotsPL76Xp2mhVWC34D2y4uj0LXzXYdCqs2GoVRBHzIKnx1BUF1fBrImBFjUg9ekFWktDpLYCFiuDYRlYhKLnDnLt3m8XTrYKjAczla7gYA/2hIpy1FQVorqkGLSgINyrJyJVpYCpw2YzQTu6gqK8cCsKNLMIzpAXLkcAM3jHvFaBCEEDc9fnqNx9A7TPEsDWmjDqMgEOYCUFoVETUakZSE7JBngB4AREc9Nh/ZgG9sbPYLv6PqKa2dAqkMLR8XB5YL70O6wz74E++gmc1/6GyOnXoF33HYw7f4brmVgID/4I9fRLIOc+gLbrbXDXJUB7NgYmKyCGpf9qFUiHlSo8fDfI0H6wiAVU69C/y4P2bgzURz5Bwy3vgn74ezje/hvW+3HQv4gBVanDpCyQwb3geuRupFpmYqtAXl1NTtTnjRBZApFEuF9+GsL9N4MKCiDdJNj3bodt72ZYXYKAT2g8u63xzjMgsghalhAN+CK5tTU5rQIFqppXEBtbClEEGlQwo0bAcWAvYLM3IgEI99zW2O4AFQoBNq7prPHOyP8qK4cEWK4Aip42Y3tFyR5CDJNRsImY09j2t+2wzVJbVY+prmnQSfHp3vMEbBhiY4175dexE4bDfwRMYdKv1R3uvhOzXKA8H2MtqVwOKxUYk7wIBfl8EtZ+gFkssbGmX/vDmcL4HwELa+f9334fmttvwypJNJsjUylMoZjErbFYazBSYotFVDqNms0wSmBjTffX3wdbj3/bKsJWo97W112HtaCnUyRgSwWMUmhrURa01glAA2I6QxnLVtOp1zrA5t8A1Pv9miqXkPkCejzBAKZcTEz11sgatJLoUikB6MkUlSsgqxVqg/4fOze77mTSWksp1DVXI12PxKRYRmuJwiSQBBZDJSA8DxOXDYUQncm4uRMwULI38YOZufEGhOsiAV0uoZRBaoNKAApVKiKAyHFRcdlpMFoMpRzsBDgi6nmDgW/vuQfpeFjAlEoordFSIqVAJi0ooxOAA/fchT8ceI4QvZ2AhWXS/O67YD0eI6OQDKCvvZZIa1Q6g8pkENpgr7mWJC/cEE4m1L75NphZO9oJAKKfzp/73Dt5kmWrzeqzL5GLBWo7XZ0hdjjEpMAs5qzjvFWzjXfyFHvOn/sCiP4LgO/Wq9ffN+L5oF4T/UceZ/X9D6TSsHzgYRYPPJQA5j/8RPfRx/HjMh8Z+eK369Wr/+fQX705Dp58ehrc+7YMXz6wWR88G4U/n2+1m6earT+OhZuzezerve+J8JVnp8F9b4z9J4DV3xn9CYgbvHRBBzqoAAAAAElFTkSuQmCC',
-                'spilled': 'iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAEXklEQVR4Ae2UQ6MjWRiG33NOpVJIUhX7KpdtjW3btpfzG2Y9mxE2Y9tm27Z9jSRlTKaGbaz7LfP5jBM6kgiOQ5SCyxTFCeOnpa9L5sOtS2b2vw7gexxE3GHpFEwQOSUS4zOpjFpKZ5XmbE5tbatUWjip2gZhRw+ciBKLRcd/8/76YQALD+sBH2aR7smpyxvfd2Tz6VJzU1ux0trekkwlE+lkTpEkWTbtKtGMUSxa/wH29m3Gip+SsHSKbPeueW89t/JyAEMHBSTSQuW6+5tePfusc87oKJ0Lx7VQ1QYwPLYLo7VeaMYQdHMMrufAhw9BYujfImPl7zI8l6BtiubPn7PkTgBvHQAgBPS2J7o/PPW8wrXETsL3AI6FIAoKZFFBTM4iKmcgNc55TsacFW9i9+AibFqQwe6NPBgF5LgNHWtfBPDoPjkIiyxWaIpMa+4MnT2t63JMb38UPjzwnADWgOyvmjaE35a8ANsGasMMjPoglMDQGMS00PnF2xsUAKP/Alo6Yme19agXqaqY6O3rxXztUxjWGCy7Bt2swrQ12LYRbI5nw3bq0N29IE4EpkZAGAAgCBPxWJLjiLQPIF2QxmcL0kT4PFatmwutPhOUAoRQUMYQHAkJzhnh4MMGEz24dgi+R0EI4CPYAT4VKSP7uM01SjArRbhUrabjunOfQnvTGbBtG5RSMEIARkB8EkD4sIB122bhk9+ehO+GIIoyQHzADwBgjOcIAdsHYFtu3bY93bE89A/ugcRvhuvaoIwDoyzYaLBRCEIMtfoIPN8DYRxURQGhPnxQ+B6BSTkfjWUfQHXE2l0btXdnCyK+/vVpGIYZWEUaG0BAKQEJQkRBwMCFGGQlFHgkRRX4YKAE4BqgvjqxPM939gEM9hoblYTWUqpwmDHpBkysXIKRai8MqwbTqsO2dZh2HYb5Z+J1GNYoeodXgcLGxHYeYeZAtxXsHCLQBrQR1/GNfQDbN47NMgyn2j4+fJ9ujGQkMYGonIYgRMCHJHCcEPQECEGIA6q1Pjz79r0Yre3E2VNGkRHqsHgev65T4Lqt2rd0g3XQTr705uaXuyZGH5T4JCgNwXHNv5stCllqQKUkVKUQHOev+BBbdy3Hw1fciS41jj2bF4AQAeFkS+/Fd794NoD1+Fv/ZnzXlvpsQUa+p3ty1xnTb2PlwkSSTVQg8BEYZg39Q9uweccCrNn4E+raACyXQIaBKc05REsTURvYiWg8JYyf0Fnp7xvEgqVbN45VdYfsO4YJpyb5rkxO6Sw3FdtLTbm2YqnU1N7W1dwYd4lYLK6KgiQ2QomvZ74Es7oV906ahpbWqUDYgM8SQSn7zgC+XUA++fHXxT+Qo5n9gsipUYXPp9JqUyIdbS2VcxXGG20O65vQU0hHWtTSxrOnTu+CuUsaHBrarVaupG99OPPNWXOXzyI4ToVFFm/rjF1BeGRH99o/P3DLRVcrvB6fu3DtPCtU1mbNXTFzeGRsGCd0JP0BLHO0MJZ4Kw0AAAAASUVORK5CYII='
-            };
-            // Currently no way to know if it's certified or not
-            let fresh;
-            if (parseInt(tomato_score) >= 60)
-                fresh = 'fresh';
-            else
-                fresh = 'rotten';
-            const tomato_url = data.tomatoURL.replace('http://', 'https://');
-            ratings.insertAdjacentHTML('beforeend',
-                "<a href=" + tomato_url + " target=_blank style='background:none'><span style='background: url(data:image/png;base64," + tomatoimg[fresh] + ") no-repeat; background-size: cover; width: 18px; height: 18px; margin: 0 2px; vertical-align: middle; display: inline-block'></span></a>" +
-                "<span style='vertical-align: middle; display: inline-block; line-height: 18px'>" + tomato_score + "</span>"
-            );
-            if (!isEmpty(data.tomatoUserMeter)) {
-                let userimage;
-                if (parseFloat(data.tomatoUserRating) >= 3.5)
-                    userimage = "full";
-                else
-                    userimage = "spilled";
-
-                ratings.insertAdjacentHTML('beforeend',
-                    "<a href=" + tomato_url + " target=_blank style='background:none'><span style='background: url(data:image/png;base64," + tomatoimg[userimage] + ") no-repeat; background-size: cover; width: 18px; height: 18px; margin: 0 2px; vertical-align: middle; display: inline-block'></span></a>" +
-                    "<span style='vertical-align: middle; display: inline-block; line-height: 18px'>" + data.tomatoUserMeter + "%</span>"
-                );
-            }
-        }
+        // Rotten Tomatoes & Metascore
+        insertDoubanExtraRatings(ratings, id, data, tomato_score, has_imdb);
 
         // MPAA Rating
         if (!isEmpty(data.Rated)) {
