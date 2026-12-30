@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MoreMovieRatings
 // @namespace    http://www.jayxon.com/
-// @version      0.7.6
+// @version      0.7.7
 // @description  Show IMDb ratings on Douban, and vice versa
 // @description:zh-CN 豆瓣和IMDb互相显示评分
 // @author       JayXon
@@ -10,9 +10,7 @@
 // @match        *://www.imdb.com/title/tt*
 // @match        *://letterboxd.com/film/*
 // @grant        GM.xmlHttpRequest
-// @connect      api.douban.com
 // @connect      m.douban.com
-// @connect      movie.douban.com
 // @connect      p.media-imdb.com
 // @connect      www.imdb.com
 // @connect      www.omdbapi.com
@@ -145,16 +143,24 @@ async function getIMDbInfo(id) {
     return omdb_data;
 }
 
-async function getDoubanAPI(query) {
-    return await getJSON_GM(`https://api.douban.com/v2/${query}`, {
-        "Content-Type": "application/x-www-form-urlencoded; charset=utf8",
-    }, "apikey=0ab215a8b1977939201640fa14c66bab");
+async function getDoubanRexxar(path, referer = 'https://m.douban.com/') {
+    return await getJSON_GM(`https://m.douban.com/rexxar/api/v2/${path}`, {
+        Referer: referer,
+    });
 }
 
-async function getDoubanHistogram(douban_id) {
-    const data = await getJSON_GM(
-        `https://m.douban.com/rexxar/api/v2/movie/${douban_id}/rating`,
-        { Referer: `https://m.douban.com/movie/subject/${douban_id}/` }
+async function getDoubanSubject(douban_id) {
+    return await getDoubanRexxar(
+        `movie/${douban_id}`,
+        `https://m.douban.com/movie/subject/${douban_id}/`
+    );
+}
+
+async function getDoubanHistogram(douban_id, type = 'movie') {
+    const subject_type = type === 'tv' ? 'tv' : 'movie';
+    const data = await getDoubanRexxar(
+        `${subject_type}/${douban_id}/rating`,
+        `https://m.douban.com/movie/subject/${douban_id}/`
     );
     if (data && Array.isArray(data.stats) && data.stats.length === 5 && data.stats.some(v => v > 0)) {
         return data.stats;
@@ -173,32 +179,29 @@ function doubanStatsToHistogram(stats, num_raters) {
 }
 
 async function getDoubanInfo(id) {
-    const data = await getDoubanAPI(`movie/imdb/${id}`);
-    if (data) {
-        if (isEmpty(data.alt))
-            return;
-        const url = data.alt.replace('/movie/', '/subject/') + '/';
-        const douban_id = url.match(/\/subject\/(\d+)/)?.[1];
-        const alt_title = data.alt_title?.includes(' / ') ? data.alt_title.split(' / ')[0].trim() : '';
-        return {
-            id: douban_id,
-            url,
-            rating: data.rating,
-            title: alt_title || data.title,
-            needs_subject_title: isEmpty(data.alt_title),
-        };
+    const query = encodeURIComponent(id);
+    let search = await getDoubanRexxar(`search/weixin?q=${query}&type=movie`, 'https://m.douban.com/search/');
+    let items = search?.items;
+    if (!search) {
+        search = await getDoubanRexxar(`search/subjects?q=${query}`, 'https://m.douban.com/search/');
+        items = search?.subjects?.items;
     }
-    // Fallback to search.
-    const search = await getJSON_GM(`https://movie.douban.com/j/subject_suggest?q=${id}`);
-    if (search?.[0]?.id) {
-        const douban_id = search[0].id;
-        const abstract = await getJSON_GM(`https://movie.douban.com/j/subject_abstract?subject_id=${douban_id}`);
-        const average = abstract?.subject?.rate || '?';
+    const item = items?.find(i => i?.layout === 'subject' && i.target?.id && (i.target_type === 'movie' || i.target_type === 'tv'));
+    if (item) {
+        const target = item.target;
+        const douban_id = target.id;
+        const value = Number(target.rating?.value);
+        const has_rating = value > 0;
         return {
             id: douban_id,
+            type: item.target_type,
             url: `https://movie.douban.com/subject/${douban_id}/`,
-            rating: { numRaters: '', max: 10, average },
-            title: search[0].title,
+            rating: {
+                average: has_rating ? value.toFixed(1) : '?',
+                numRaters: has_rating ? (target.rating.count || 0) : '',
+                max: target.rating?.max || 10,
+            },
+            title: target.title,
         };
     }
 }
@@ -670,13 +673,14 @@ function linkifyIMDbNode(text_node, url_base) {
             sectl.appendChild(rating_wrap);
 
             const douban_histogram_promise = getDoubanHistogram(douban_id);
-            const data = await getDoubanAPI(`movie/${douban_id}`);
+            const data = await getDoubanSubject(douban_id);
+            const average = Number(data?.rating?.value);
 
-            if (data && data.rating && !isEmpty(data.rating.average)) {
-                const rating_self = insertDoubanRatingDiv(rating_wrap, '豆瓣评分', data.rating.average, `https://movie.douban.com/subject/${douban_id}/collections`, data.rating.numRaters);
+            if (average > 0) {
+                const rating_self = insertDoubanRatingDiv(rating_wrap, '豆瓣评分', average, `https://movie.douban.com/subject/${douban_id}/collections`, data.rating.count);
                 rating_wrap.title = '此条目的豆瓣评分已被和谐，MoreMovieRatings恢复了部分评分';
                 douban_histogram_promise.then(stats => {
-                    insertDoubanHistogram(rating_self, doubanStatsToHistogram(stats, data.rating.numRaters));
+                    insertDoubanHistogram(rating_self, doubanStatsToHistogram(stats, data.rating.count));
                 });
             }
             // Move it down to leave space for fixed rating.
@@ -768,7 +772,7 @@ function linkifyIMDbNode(text_node, url_base) {
             linkifyIMDbNode(person_id_node, 'https://www.imdb.com/name/');
         }
     } else if (host === 'www.imdb.com') {
-        const id = location.href.match(/tt\d+/);
+        const id = location.href.match(/tt\d+/)?.[0];
         if (!id)
             return;
         const data = await getDoubanInfo(id);
@@ -786,18 +790,11 @@ function linkifyIMDbNode(text_node, url_base) {
         douban_link.href = data.url;
         douban_link.target = '_blank';
         douban_link.title = data.title;
-        if (data.needs_subject_title && data.id) {
-            getDoubanAPI(`movie/subject/${data.id}`).then(subject => {
-                if (subject && !isEmpty(subject.title)) {
-                    douban_link.title = subject.title;
-                }
-            });
-        }
         const rating_div = douban_rating.querySelector('div[data-testid="hero-rating-bar__aggregate-rating__score"]');
         rating_div.firstElementChild.textContent = data.rating.average;
-        rating_div.nextElementSibling.nextElementSibling.textContent = new Intl.NumberFormat("en-US", {
-            notation: 'compact',
-        }).format(data.rating.numRaters);
+        rating_div.nextElementSibling.nextElementSibling.textContent = !isEmpty(data.rating.numRaters)
+            ? new Intl.NumberFormat("en-US", { notation: 'compact' }).format(data.rating.numRaters)
+            : '';
         imdb_rating.insertAdjacentElement('beforebegin', douban_rating);
     } else if (host === 'letterboxd.com') {
         const imdb_link = document.querySelector('.text-link a[href*="://www.imdb.com/"]');
@@ -827,7 +824,7 @@ function linkifyIMDbNode(text_node, url_base) {
             const douban_comments_url = douban_data.url + 'comments';
             const douban_el = insertLetterboxdRating(ratings, 'Douban', douban_data.url, douban_data.rating.average, douban_comments_url, douban_data.rating.numRaters);
             if (douban_data.id) {
-                getDoubanHistogram(douban_data.id).then(stats => {
+                getDoubanHistogram(douban_data.id, douban_data.type).then(stats => {
                     updateLetterboxdHistogram(douban_el, douban_comments_url, douban_data.rating.numRaters, doubanStatsToHistogram(stats, douban_data.rating.numRaters));
                 });
             }
